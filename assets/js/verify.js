@@ -241,7 +241,7 @@
     if (!LT_API.configured()) return viewError({ error: { message: 'The verification service has not been connected to this site yet.' } });
     busy();
     if (cert) {
-      LT_API.get('verify', { c: cert, t: token }).then(function (res) { return res.ok ? render(res.data) : viewError(res); });
+      LT_API.get('verify', { cert: cert, token: token }).then(function (res) { return res.ok ? render(res.data) : viewError(res); });
     } else {
       LT_API.get('search', { q: query }).then(function (res) {
         if (!res.ok) return viewError(res);
