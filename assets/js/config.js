@@ -10,5 +10,5 @@ window.LT_CONFIG = {
   // Leave empty to use the address the site is served from. Set to the final domain once you have one.
   PUBLIC_BASE_URL: '',
   // Switch each on when its stage is deployed. A switched-off page is hidden from menus and the Report link falls back to e-mail.
-  FEATURES: { apply: false, directory: false, report: false }
+  FEATURES: { apply: true, directory: false, report: false }
 };
