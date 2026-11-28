@@ -3,16 +3,17 @@
 (function () {
   var C = window.LT_CONFIG;
   var TIMEOUT_MS = 25000;
+  var UPLOAD_TIMEOUT_MS = 90000;   // photos on a slow phone connection need longer
 
   function configured() { return !!C.API_URL && C.API_URL.indexOf('REPLACE_WITH') < 0; }
   function netError(msg) { return { ok: false, data: null, error: { code: 'network', message: msg } }; }
 
-  function send(url, init) {
+  function send(url, init, timeoutMs) {
     if (!configured()) {
       return Promise.resolve({ ok: false, data: null, error: { code: 'not_configured', message: 'The verification service is not set up yet.' } });
     }
     var ctl = ('AbortController' in window) ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT_MS) : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, timeoutMs || TIMEOUT_MS) : null;
     if (ctl) init.signal = ctl.signal;
     // Keep the request "simple": no extra fetch options. Options such as cache:'no-store' add request
     // headers that force a CORS preflight, which Apps Script cannot answer (it fails with a 400).
@@ -39,12 +40,12 @@
   }
 
   /** Calls that carry credentials or form data. Sent as text/plain so the browser needs no CORS preflight. */
-  function post(action, params, token) {
+  function post(action, params, token, opts) {
     return send(C.API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: action, params: params || {}, token: token || '' })
-    });
+    }, opts && opts.slow ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
   }
 
   window.LT_API = { get: get, post: post, configured: configured };
