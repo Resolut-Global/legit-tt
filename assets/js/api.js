@@ -14,9 +14,8 @@
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT_MS) : null;
     if (ctl) init.signal = ctl.signal;
-    init.redirect = 'follow';
-    init.cache = 'no-store';
-    init.credentials = 'omit';
+    // Keep the request "simple": no extra fetch options. Options such as cache:'no-store' add request
+    // headers that force a CORS preflight, which Apps Script cannot answer (it fails with a 400).
     return fetch(url, init).then(function (res) {
       return res.json();
     }).then(function (json) {
