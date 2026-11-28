@@ -8,7 +8,12 @@
  * Used by the Admin page (to create the PNGs that are e-mailed to vendors)
  * and by the Verify page (to show a live copy). Same code, same result.
  *
- * Layout is designed on a 1200-unit-wide sheet and scaled to the output width.
+ * Three variants:
+ *   'large'   card with the QR below the shield (posts, flyers, print)
+ *   'small'   same card, bigger QR and lighter error correction (WhatsApp, heavy compression)
+ *   'shield'  compact: the QR and certificate number sit ON the shield, transparent
+ *             background, for placing straight onto product photos
+ * Layout is designed on a 1200-unit-wide sheet (1000 for 'shield') and scaled to the output width.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -60,6 +65,10 @@
 
   /** Output size in pixels for the given options (needs the shield image to be loaded). */
   function measure(opts) {
+    if (opts.variant === 'shield') {
+      var LS = layoutShield(opts), ws = opts.width || SHIELD_SHEET_W;
+      return { width: ws, height: Math.round(LS.height * ws / SHIELD_SHEET_W) };
+    }
     var L = layout(opts);
     var w = opts.width || DESIGN_W;
     return { width: w, height: Math.round(L.height * w / DESIGN_W) };
@@ -178,6 +187,102 @@
     return { modules: n, modulePx: modPx };
   }
 
+  /* ---------- compact 'shield' variant: QR and certificate number on the shield ---------- */
+
+  var SHIELD_SHEET_W = 1000;     // design width of the compact badge
+  var SHIELD_ART_W = 920;        // shield artwork width inside it
+
+  function layoutShield(opts) {
+    var shieldH = SHIELD_ART_W * opts.shieldImg.height / opts.shieldImg.width;
+    var shieldTop = 40, shieldBottom = shieldTop + shieldH;
+    var lines = ribbonLines(opts.tier, opts.registered);
+    var L = { shieldX: (SHIELD_SHEET_W - SHIELD_ART_W) / 2, shieldTop: shieldTop, shieldH: shieldH, lines: lines, pillH: 76 };
+    if (lines.length) {
+      L.ribbonH = lines.length === 2 ? 108 : 80;
+      L.ribbonTop = shieldBottom - 122;
+      L.pillTop = L.ribbonTop + L.ribbonH + 34;
+    } else {
+      L.pillTop = shieldBottom - 28;
+    }
+    L.height = Math.ceil(L.pillTop + L.pillH + 44);
+    return L;
+  }
+
+  /** Left-aligned text with manual letter spacing. */
+  function spacedLeft(ctx, text, x, y, spacing) {
+    ctx.textAlign = 'left';
+    for (var i = 0; i < text.length; i++) {
+      ctx.fillText(text.charAt(i), x, y);
+      x += ctx.measureText(text.charAt(i)).width + spacing;
+    }
+    ctx.textAlign = 'center';
+  }
+
+  function renderShield(canvas, opts) {
+    var size = measure(opts);
+    canvas.width = size.width; canvas.height = size.height;
+    var ctx = canvas.getContext('2d');
+    var L = layoutShield(opts);
+    var s = size.width / SHIELD_SHEET_W, cx = SHIELD_SHEET_W / 2, Ws = SHIELD_ART_W;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size.width, size.height);           // transparent background
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+
+    ctx.drawImage(opts.shieldImg, L.shieldX, L.shieldTop, Ws, L.shieldH);
+
+    // gold LEGIT-TT name on the red band
+    ctx.textBaseline = 'middle';
+    setFont(ctx, 800, Math.round(52 * Ws / SHIELD_W));
+    ctx.save();
+    ctx.shadowColor = 'rgba(40,0,0,0.65)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = goldGradient(ctx, L.shieldTop + L.shieldH * 0.06, L.shieldTop + L.shieldH * 0.14);
+    spacedText(ctx, 'LEGIT-TT', L.shieldX + Ws * 0.585, L.shieldTop + L.shieldH * 0.102, 8);
+    ctx.restore();
+
+    // QR tile: left of the globe, under the flag. Whole-pixel modules, 3-module white margin.
+    var qr = opts.qrcode(0, opts.qrEcc || 'L');
+    qr.addData(opts.url); qr.make();
+    var n = qr.getModuleCount(), quiet = 3;
+    var maxTile = 0.236 * Ws * s;                              // output pixels available
+    var modPx = Math.max(1, Math.floor(maxTile / (n + 2 * quiet)));
+    var tilePx = modPx * (n + 2 * quiet);
+    var tileX = Math.round((L.shieldX + 0.062 * Ws) * s);
+    var tileY = Math.round((L.shieldTop + 0.316 * Ws) * s);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(tileX, tileY, tilePx, tilePx);
+    ctx.fillStyle = NAVY;
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) ctx.fillRect(tileX + (c + quiet) * modPx, tileY + (r + quiet) * modPx, modPx, modPx);
+      }
+    }
+    ctx.restore();
+
+    // certificate number beside the QR, above the globe
+    var textX = (tileX + tilePx) / s + 0.024 * Ws;
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#F4D26B'; setFont(ctx, 700, Math.round(0.021 * Ws));
+    spacedLeft(ctx, 'CERT NO.', textX, L.shieldTop + 0.430 * Ws, 3);
+    ctx.fillStyle = '#FFFFFF'; setFont(ctx, 800, Math.round(0.037 * Ws));
+    spacedLeft(ctx, String(opts.certNo), textX, L.shieldTop + 0.476 * Ws, 1);
+
+    // tier ribbon and year pill, as on the card
+    ctx.textBaseline = 'middle';
+    if (L.lines.length) drawRibbon(ctx, L, cx);
+    var pillW = 236;
+    roundRectPath(ctx, cx - pillW / 2, L.pillTop, pillW, L.pillH, L.pillH / 2);
+    ctx.lineWidth = 16; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+    ctx.fillStyle = goldGradient(ctx, L.pillTop, L.pillTop + L.pillH); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = GOLD_DEEP; ctx.stroke();
+    ctx.fillStyle = NAVY; setFont(ctx, 800, 46);
+    ctx.fillText(String(opts.year), cx, L.pillTop + L.pillH / 2 + 2);
+
+    return { canvas: canvas, width: size.width, height: size.height, qr: { modules: n, modulePx: modPx } };
+  }
+
   /**
    * Render a badge onto a canvas.
    * opts: {
@@ -188,11 +293,12 @@
    *   tier        'Basic' | 'Standard' | 'Premium'
    *   registered  true when the registration document was verified
    *   url         address the QR code opens
-   *   variant     'large' (default) or 'small' for WhatsApp
+   *   variant     'large' (default), 'small' for WhatsApp, or 'shield' (compact, transparent)
    *   width       output width in pixels (default 1200)
    * }
    */
   function render(canvas, opts) {
+    if (opts.variant === 'shield') return renderShield(canvas, opts);
     var size = measure(opts);
     canvas.width = size.width; canvas.height = size.height;
     var ctx = canvas.getContext('2d');
