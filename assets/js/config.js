@@ -1,7 +1,7 @@
 /* LEGIT-TT  |  config.js
    The only file you edit on the website. Nothing secret belongs here: this file is public. */
 window.LT_CONFIG = {
-  API_URL: 'PASTE_YOUR_WEB_APP_URL_HERE',
+  API_URL: 'https://script.google.com/macros/s/AKfycbxbe1nz5D58dYIt88lzXh6oMWgc0Nu96BsC8-Q0ZWHB53S6K5fvElrXtFtk6ou25qQt/exec',
   SITE_NAME: 'LEGIT-TT',
   OWNER_LINE: 'LEGIT-TT, a Resolut Global service',
   TAGLINE: 'Buy Secure',
