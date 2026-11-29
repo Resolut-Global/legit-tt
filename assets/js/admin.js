@@ -27,16 +27,31 @@
   }
   function say(msg, bad) { st.flash = msg; st.flashBad = !!bad; }
 
+  /** Password box with a Show/Hide button. The text is only revealed on request, and hidden again when you leave the field's form. */
+  function passwordField(id, label, autocomplete) {
+    var input = h('input', { class: 'input', id: id, type: 'password', autocomplete: autocomplete, maxlength: 100, autocapitalize: 'off', spellcheck: 'false' });
+    var btn = h('button', { type: 'button', class: 'btn btn--ghost btn--sm pw__toggle', text: 'Show', 'aria-pressed': 'false', 'aria-label': 'Show ' + label.toLowerCase() });
+    btn.addEventListener('click', function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', (show ? 'Hide ' : 'Show ') + label.toLowerCase());
+      input.focus();
+    });
+    return { input: input, row: h('div', { class: 'field' }, [h('label', { for: id, text: label }), h('div', { class: 'pw' }, [input, btn])]) };
+  }
+
   function labelled(id, label, control) { return h('div', { class: 'field' }, [h('label', { for: id, text: label }), control]); }
 
   /* ---------- sign in ---------- */
   function drawLogin() {
     clear(root);
     var email = h('input', { class: 'input', id: 'em', type: 'email', autocomplete: 'username', maxlength: 254 });
-    var pw = h('input', { class: 'input', id: 'pw', type: 'password', autocomplete: 'current-password', maxlength: 100 });
+    var pwf = passwordField('pw', 'Password', 'current-password'), pw = pwf.input;
     var msg = h('p', { class: 'field-error', role: 'alert' });
     var btn = h('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Sign in' });
-    var form = h('form', { class: 'card admin__login', novalidate: true }, [h('h1', { text: 'Admin sign in' }), flash(), labelled('em', 'E-mail', email), labelled('pw', 'Password', pw), msg, btn]);
+    var form = h('form', { class: 'card admin__login', novalidate: true }, [h('h1', { text: 'Admin sign in' }), flash(), labelled('em', 'E-mail', email), pwf.row, msg, btn]);
     form.addEventListener('submit', function (e) {
       e.preventDefault(); msg.textContent = ''; btn.disabled = true; btn.textContent = 'Signing in…';
       LT_API.post('login', { email: email.value.trim(), password: pw.value }).then(function (r) {
@@ -52,14 +67,14 @@
 
   function drawChange(forced) {
     clear(root);
-    var cur = h('input', { class: 'input', id: 'cur', type: 'password', autocomplete: 'current-password', maxlength: 100 });
-    var nw = h('input', { class: 'input', id: 'nw', type: 'password', autocomplete: 'new-password', maxlength: 100 });
-    var nw2 = h('input', { class: 'input', id: 'nw2', type: 'password', autocomplete: 'new-password', maxlength: 100 });
+    var curf = passwordField('cur', 'Current password', 'current-password'), cur = curf.input;
+    var nwf = passwordField('nw', 'New password', 'new-password'), nw = nwf.input;
+    var nw2f = passwordField('nw2', 'New password again', 'new-password'), nw2 = nw2f.input;
     var msg = h('p', { class: 'field-error', role: 'alert' });
     var form = h('form', { class: 'card admin__login', novalidate: true }, [
       h('h1', { text: forced ? 'Choose a new password' : 'Change password' }),
       forced ? h('p', { text: 'Your temporary password must be replaced before you continue. Use at least 10 characters with a letter and a number.' }) : null,
-      labelled('cur', 'Current password', cur), labelled('nw', 'New password', nw), labelled('nw2', 'New password again', nw2), msg,
+      curf.row, nwf.row, nw2f.row, msg,
       h('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Save password' })
     ]);
     if (!forced) form.appendChild(h('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Cancel', 'on:click': drawApp }));
@@ -128,6 +143,7 @@
         stat('Active vendors', c.activeVendors, 'vendors', 'active'), stat('Expiring in 30 days', c.expiringSoon, 'vendors', 'expiring'), stat('Expired', c.expired, 'vendors', 'expired'),
         stat('New reports', c.newReports, 'reports', 'open'), stat('Reports overdue', c.overdueReports, 'reports', 'open')
       ]));
+      if (st.user && st.user.role === 'SUPER_ADMIN' && window.LT_PUSH) body.appendChild(LT_PUSH.panel(call));
       body.appendChild(h('p', { class: 'hint', text: 'E-mails sent today: ' + r.data.mailToday + ' of ' + r.data.mailLimit + ' (free Gmail allows about 100 a day). Today is ' + LT.fmtDate(r.data.today) + '.' }));
     });
   }
