@@ -78,7 +78,7 @@
   function signOut() { saveToken(''); st.user = null; st.openApp = null; drawLogin(); }
 
   /* ---------- shell ---------- */
-  var TABS = [['overview', 'Overview'], ['applications', 'Applications'], ['vendors', 'Vendors'], ['log', 'Log']];
+  var TABS = [['overview', 'Overview'], ['applications', 'Applications'], ['vendors', 'Vendors'], ['reports', 'Reports'], ['log', 'Log']];
 
   function drawApp() {
     clear(root);
@@ -104,7 +104,7 @@
       call('me').then(function (r) { if (r.ok) { st.user = r.data; if (r.data.mustChange) drawChange(true); else drawApp(); } });
       return;
     }
-    ({ overview: drawOverview, applications: drawApplications, vendors: drawVendors, log: drawLog })[st.tab](body);
+    ({ overview: drawOverview, applications: drawApplications, vendors: drawVendors, reports: drawReports, log: drawLog })[st.tab](body);
   }
 
   function loading(body) { clear(body); body.appendChild(h('div', { class: 'skeleton', role: 'presentation' })); }
@@ -125,7 +125,8 @@
       body.appendChild(h('div', { class: 'stats' }, [
         stat('New applications', c.newApps, 'applications', 'New'), stat('In review', c.inReview, 'applications', 'In review'),
         stat('Awaiting payment', c.awaitingPayment, 'applications', 'open'), stat('Past review date', c.overdue, 'applications', 'open'),
-        stat('Active vendors', c.activeVendors, 'vendors', 'active'), stat('Expiring in 30 days', c.expiringSoon, 'vendors', 'expiring'), stat('Expired', c.expired, 'vendors', 'expired')
+        stat('Active vendors', c.activeVendors, 'vendors', 'active'), stat('Expiring in 30 days', c.expiringSoon, 'vendors', 'expiring'), stat('Expired', c.expired, 'vendors', 'expired'),
+        stat('New reports', c.newReports, 'reports', 'open'), stat('Reports overdue', c.overdueReports, 'reports', 'open')
       ]));
       body.appendChild(h('p', { class: 'hint', text: 'E-mails sent today: ' + r.data.mailToday + ' of ' + r.data.mailLimit + ' (free Gmail allows about 100 a day). Today is ' + LT.fmtDate(r.data.today) + '.' }));
     });
@@ -323,6 +324,56 @@
         act('Note', 'note', 'Private note')
       ]);
       card.appendChild(row); card.appendChild(reasonBox); card.appendChild(go);
+    }
+    card.appendChild(status);
+    return card;
+  }
+
+  /* ---------- reports ---------- */
+  function drawReports(body) {
+    var sel = h('select', { class: 'input', 'aria-label': 'Show' });
+    [['open', 'Open'], ['New', 'New'], ['Acknowledged', 'Acknowledged'], ['Investigating', 'Investigating'], ['Closed', 'Closed'], ['all', 'All']].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: o[1] })); });
+    sel.value = st.reportFilter || 'open';
+    var list = h('div', { class: 'list' });
+    function load() {
+      loading(list);
+      call('adminComplaints', { filter: st.reportFilter || 'open' }).then(function (r) {
+        if (!r.ok) { failed(list, r); return; }
+        clear(list);
+        if (!r.data.complaints.length) list.appendChild(h('p', { class: 'note', text: 'No reports here.' }));
+        r.data.complaints.forEach(function (c) { list.appendChild(reportCard(c)); });
+      });
+    }
+    sel.addEventListener('change', function () { st.reportFilter = sel.value; load(); });
+    clear(body); body.appendChild(h('div', { class: 'filters' }, [sel])); body.appendChild(list); load();
+  }
+
+  function reportCard(c) {
+    var status = h('p', { class: 'field-error', role: 'status' });
+    var card = h('article', { class: 'card vendor-card' }, [
+      h('strong', { text: c.type + ' · ' + c.id }),
+      h('p', { class: 'vendor-card__sub', text: 'About: ' + (c.subject || '-') + (c.matchedCert ? ' (matched ' + c.matchedCert + ')' : '') }),
+      h('div', { class: 'chips' }, [chip(c.status, c.status === 'Closed' ? 'green' : 'gold'), c.priority === 'Priority' ? chip('Priority', 'amber') : null,
+        c.dueBy ? chip((c.overdue ? 'OVERDUE ' : 'Reply by ') + LT.fmtDate(c.dueBy), c.overdue ? 'amber' : '') : null]),
+      h('p', { text: c.details }),
+      h('p', { class: 'hint', text: 'From: ' + (c.name || 'anonymous') + (c.email ? ' · ' + c.email : ' (no e-mail given)') + ' · received ' + c.received }),
+      c.outcome ? h('p', { class: 'note', text: 'Outcome: ' + c.outcome }) : null
+    ]);
+    if (isOwner() && c.status !== 'Closed') {
+      var outcome = h('textarea', { class: 'input', maxlength: 600, 'aria-label': 'Outcome (sent to the reporter when you close)', placeholder: 'Outcome (sent to the reporter when you close)' });
+      function set(s) {
+        status.textContent = 'Working…';
+        call('adminComplaintUpdate', { id: c.id, status: s, outcome: outcome.value }).then(function (r) {
+          if (!r.ok) { status.textContent = r.error.message; return; }
+          say(c.id + ' is now ' + s + (r.data.emailed === false ? ' (the e-mail could not be sent)' : '') + '.'); drawApp();
+        });
+      }
+      var row = h('div', { class: 'nav-row nav-row--tight' }, [
+        c.status === 'New' ? h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Acknowledge', 'on:click': function () { set('Acknowledged'); } }) : null,
+        c.status !== 'Investigating' ? h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Investigating', 'on:click': function () { set('Investigating'); } }) : null,
+        h('button', { type: 'button', class: 'btn btn--navy btn--sm', text: 'Close with outcome', 'on:click': function () { set('Closed'); } })
+      ]);
+      card.appendChild(outcome); card.appendChild(row);
     }
     card.appendChild(status);
     return card;

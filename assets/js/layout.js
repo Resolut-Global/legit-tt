@@ -105,11 +105,15 @@
     ]));
   }
 
+  function LT_REPORT_HREF() { return reportHref(''); }
+
   function renderFooter() {
     var host = document.getElementById('site-footer');
     if (!host) return;
     host.className = 'site-footer';
     var links = h('ul', {}, [
+      C.FEATURES && C.FEATURES.directory ? h('li', {}, [h('a', { href: 'directory.html', text: 'Directory' })]) : null,
+      h('li', {}, [h('a', { href: LT_REPORT_HREF(), text: 'Report a problem' })]),
       C.FEATURES && C.FEATURES.apply ? h('li', {}, [h('a', { href: 'my-badge.html', text: 'Certified seller? My badge' })]) : null,
       h('li', {}, [h('a', { href: 'terms.html', text: 'Terms and Conditions' })]),
       h('li', {}, [h('a', { href: 'privacy.html', text: 'Privacy Policy' })]),
