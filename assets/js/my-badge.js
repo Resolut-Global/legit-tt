@@ -80,7 +80,7 @@
       h('h2', { text: 'Certificate of Verification' }),
       h('p', { text: 'This certifies that' }),
       h('p', { class: 'certificate__name', text: v.businessName }),
-      h('p', { text: 'has been checked by LEGIT-TT, a Resolut Global service, and is certified at the ' + v.tier + ' level' + (v.registeredBusiness ? ' as a Registered Business' : '') + '.' }),
+      h('p', { text: 'has been checked by LEGIT-TT, a Resolut Global service, and is certified at the ' + v.tier + ' plan' + (v.registeredBusiness ? ' as a Registered Business' : '') + '.' }),
       h('dl', { class: 'certificate__facts' }, [
         h('div', {}, [h('dt', { text: 'Certificate number' }), h('dd', { text: v.certNo })]),
         h('div', {}, [h('dt', { text: 'Issued' }), h('dd', { text: LT.fmtDate(v.issued) })]),
@@ -109,7 +109,7 @@
       h('h2', { class: 'vendor__name', text: v.businessName }),
       h('dl', { class: 'facts' }, [
         h('div', {}, [h('dt', { text: 'Certificate number' }), h('dd', { text: v.certNo })]),
-        h('div', {}, [h('dt', { text: 'Level' }), h('dd', { text: v.tier + (v.registeredBusiness ? ' · Registered Business' : '') })]),
+        h('div', {}, [h('dt', { text: 'Plan' }), h('dd', { text: v.tier + (v.registeredBusiness ? ' · Registered Business' : '') })]),
         h('div', {}, [h('dt', { text: 'Year on badge' }), h('dd', { text: v.badgeYear })])
       ]),
       h('p', { class: 'note', text: 'This page is private to you. Do not share the link: anyone who has it can download your badge. Your certificate number never changes, even when you renew.' })

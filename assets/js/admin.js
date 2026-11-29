@@ -217,6 +217,7 @@
     var docs = h('ul', { class: 'plain' });
     d.docs.forEach(function (x) {
       if (x.kind === 'reg' && !d.needsRegDoc && !x.url) return;
+      if (x.kind === 'logo' && !d.homeLogo) return;
       docs.appendChild(h('li', {}, [x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.label + ' (opens in Drive)' }) : h('span', { text: x.label + ': not provided' })]));
     });
     body.appendChild(docs);
@@ -231,6 +232,11 @@
     body.appendChild(box('ownershipVerified', 'Account ownership verified: the code is on every listed page', d.ownershipVerified));
     body.appendChild(box('idVerified', 'ID checked and the selfie matches the ID', d.idVerified));
     if (d.needsRegDoc) body.appendChild(box('regVerified', 'Business registration checked and matches the business', d.regVerified));
+    var hasLogo = d.docs.some(function (x) { return x.kind === 'logo' && x.url; });
+    if (d.homeLogo && hasLogo) {
+      body.appendChild(h('p', { class: 'hint', text: d.logoConsent ? 'The applicant allowed this logo to be shown on the home page.' : 'The applicant did NOT tick the permission box. Do not approve the logo.' }));
+      if (d.logoConsent) body.appendChild(box('logoApproved', 'Logo looked at and approved for the home page (it is theirs, clear, and appropriate)', d.logoApproved));
+    }
     var notes = h('textarea', { class: 'input', id: 'notes', maxlength: 1000, 'aria-label': 'Reviewer notes' }); notes.value = d.notes; notes.disabled = closed;
     body.appendChild(labelled('notes', 'Reviewer notes (private)', notes));
     if (!closed) body.appendChild(h('button', { type: 'button', class: 'btn btn--navy', text: 'Save checks and notes', 'on:click': function () {
@@ -311,7 +317,7 @@
     var card = h('article', { class: 'card vendor-card' }, [
       h('strong', { text: v.businessName }),
       h('p', { class: 'vendor-card__sub', text: v.certNo + ' · ' + v.email }),
-      h('div', { class: 'chips' }, [chip(v.tier), chip(v.state, STATE_KIND[v.state]), chip('Expires ' + LT.fmtDate(v.expires)), chip(v.scans + ' scans'), v.renewals ? chip(v.renewals + ' renewals') : null]),
+      h('div', { class: 'chips' }, [chip(v.tier), chip(v.state, STATE_KIND[v.state]), chip('Expires ' + LT.fmtDate(v.expires)), chip(v.scans + ' scans'), v.logoShow ? chip('Logo on home page', 'green') : null, v.renewals ? chip(v.renewals + ' renewals') : null]),
       v.notes ? h('p', { class: 'hint', text: 'Note: ' + v.notes }) : null
     ]);
     if (isOwner()) {
@@ -337,6 +343,7 @@
         act('Resend link', 'resendLink'), act('Renew a year', 'renew'),
         v.storedStatus === 'Suspended' ? act('Reinstate', 'reinstate') : (v.storedStatus === 'Revoked' ? null : act('Suspend', 'suspend', 'Reason for suspending (sent to the vendor)')),
         v.storedStatus === 'Revoked' ? null : act('Revoke', 'revoke', 'Reason for revoking (sent to the vendor)'),
+        v.canLogo ? (v.logoShow ? act('Hide logo on home page', 'logoOff') : act('Show logo on home page', 'logoOn')) : null,
         act('Note', 'note', 'Private note')
       ]);
       card.appendChild(row); card.appendChild(reasonBox); card.appendChild(go);

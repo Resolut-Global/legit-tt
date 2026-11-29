@@ -1,5 +1,5 @@
 /* LEGIT-TT  |  apply.js
-   The application form: choose a level, tell us about the business, add your pages, add your documents, review and send.
+   The application form: choose a plan, tell us about the business, add your pages, add your documents, review and send.
    Photos are shrunk on the phone before sending. Everything from the server is placed with textContent.
    Nothing is kept in the browser after you leave the page. */
 (function () {
@@ -9,11 +9,11 @@
   if (tagEl && LT.cfg.TAGLINE) tagEl.textContent = LT.cfg.TAGLINE;
 
   var MAX_EDGE = 1600, JPEG_Q = 0.85;
-  var STEP_NAMES = ['Level', 'About you', 'Your pages', 'Documents', 'Review'];
+  var STEP_NAMES = ['Plan', 'About you', 'Your pages', 'Documents', 'Review'];
   var cfg = null;
   var st = {
     step: 0, tier: '', type: '', fullName: '', businessName: '', category: '', email: '', phone: '', whatsapp: '', staffCount: '',
-    links: [''], directoryOptIn: true, fraudAnswer: '', fraudDetails: '', consent: false, signatureName: '',
+    links: [''], directoryOptIn: true, logoConsent: false, fraudAnswer: '', fraudDetails: '', consent: false, signatureName: '',
     docs: {},                // kind -> { name, data, thumb, uploaded }
     appId: '', uploadToken: '', busy: false
   };
@@ -88,18 +88,19 @@
     var hd = root.querySelector('.step-label'); if (hd) { hd.setAttribute('tabindex', '-1'); hd.focus({ preventScroll: true }); }
   }
 
-  /* ---------- step 0: level ---------- */
+  /* ---------- step 0: plan ---------- */
   function tierCard(name) {
     var t = cfg.tiers[name];
     var radio = h('input', { type: 'radio', name: 'tier', value: name });
     radio.checked = st.tier === name;
-    radio.addEventListener('change', function () { st.tier = name; errors = {}; var lim = cfg.tiers[name].linkLimit; if (st.links.length > lim) st.links = st.links.slice(0, lim); });
+    radio.addEventListener('change', function () { st.tier = name; errors = {}; if (!cfg.tiers[name].homeLogo) { delete st.docs.logo; st.logoConsent = false; } var lim = cfg.tiers[name].linkLimit; if (st.links.length > lim) st.links = st.links.slice(0, lim); });
     var bullets = [
       'Up to ' + t.linkLimit + (t.linkLimit === 1 ? ' page or profile' : ' pages or profiles') + ' on your badge',
       t.registeredMarker ? '"Registered Business" shown on your result' : null,
       'Reviewed within ' + t.reviewDays + ' working days',
       t.pdfCert ? (name === 'Premium' ? 'Co-branded PDF certificate' : 'PDF certificate') : null,
       name === 'Premium' ? 'Featured in the directory, first in your category' : 'Listed in the directory (optional)',
+      t.homeLogo ? 'Your logo on the LEGIT-TT home page' : null,
       t.featurePosts ? t.featurePosts + (t.featurePosts === 1 ? ' feature post' : ' feature posts') + ' per year' : null,
       'Complaints answered within ' + t.complaintDays + ' working days'
     ].filter(Boolean);
@@ -112,11 +113,11 @@
   }
 
   function drawTier() {
-    var box = h('div', {}, [h('h2', { text: 'Choose your level' }), h('div', { class: 'tiers' }, cfg.tierOrder.map(tierCard))]);
+    var box = h('div', {}, [h('h2', { text: 'Choose your plan' }), h('div', { class: 'tiers' }, cfg.tierOrder.map(tierCard))]);
     if (errors.tier) box.appendChild(h('p', { class: 'field-error', role: 'alert', text: errors.tier }));
     box.appendChild(h('p', { class: 'hint', text: 'Pay once a year. You pay after we have checked your documents, never before. ' + (cfg.paymentInstructions ? '' : 'Payment details will be sent to you.') }));
     box.appendChild(navRow(false, 'Continue', function () {
-      if (!st.tier) { errors.tier = 'Choose a level to continue.'; draw(); return; }
+      if (!st.tier) { errors.tier = 'Choose a plan to continue.'; draw(); return; }
       go(1);
     }));
     return box;
@@ -210,11 +211,17 @@
     return box;
   }
 
+  function uploadKinds() {
+    var t = tierInfo();
+    return required().concat(['address']).concat(t && t.homeLogo && st.docs.logo && st.logoConsent ? ['logo'] : []);
+  }
+
   /* ---------- step 3: documents ---------- */
   var DOC_TEXT = {
     id: { title: 'Photo ID', help: 'A clear photo of your national ID, driver’s permit or passport photo page. All four corners visible.', pdf: false },
     selfie: { title: 'Selfie holding your ID', help: 'A photo of your face while holding the same ID next to it.', pdf: false },
     reg: { title: 'Business registration', help: 'Your Companies Registry or Business Registration certificate. A photo or PDF.', pdf: true },
+    logo: { title: 'Your logo (optional)', help: '', pdf: false },
     address: { title: 'Proof of address (optional)', help: 'A recent bill or letter showing your name and address. A photo or PDF.', pdf: true }
   };
 
@@ -278,10 +285,66 @@
     return box;
   }
 
+  /* A logo is shrunk until it fits the server's small limit. Transparent PNG first; a white-background JPEG as the last resort. */
+  function shrinkLogo(file, maxBytes) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        function render(edge, type, q) {
+          var s = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+          var ctx = c.getContext('2d');
+          if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          return c.toDataURL(type, q);
+        }
+        function bytesOf(u) { return Math.floor((u.length - u.indexOf(',') - 1) * 3 / 4); }
+        var tries = [[400, 'image/png'], [300, 'image/png'], [220, 'image/png'], [400, 'image/jpeg', 0.85], [300, 'image/jpeg', 0.8], [220, 'image/jpeg', 0.75], [160, 'image/jpeg', 0.7]];
+        for (var i = 0; i < tries.length; i++) {
+          var u = render(tries[i][0], tries[i][1], tries[i][2]);
+          if (bytesOf(u) <= maxBytes) { resolve(u); return; }
+        }
+        reject(new Error('big'));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image')); };
+      img.src = url;
+    });
+  }
+
+  function logoBlock() {
+    var d = st.docs.logo;
+    var input = h('input', { type: 'file', id: 'file-logo', accept: 'image/png,image/jpeg,image/*', 'aria-describedby': 'file-logo-st' });
+    var consent = h('input', { type: 'checkbox', id: 'logo-ok' }); consent.checked = st.logoConsent;
+    consent.addEventListener('change', function () { st.logoConsent = consent.checked; if (consent.checked) delete errors.doc_logo; });
+    var status = h('p', { class: 'doc__status', id: 'file-logo-st', role: 'status', text: d ? 'Ready: ' + d.name : (errors.doc_logo || '') });
+    var box = h('div', { class: 'doc' + (d ? ' doc--ok' : (errors.doc_logo ? ' doc--bad' : '')) }, [
+      h('h3', { text: 'Your logo for the home page (optional)' }),
+      h('p', { text: 'Premium sellers can have their logo shown on the LEGIT-TT home page. It appears only while your badge is active, and only after we have looked at it. A clear picture of your logo on a plain or transparent background works best.' }),
+      input,
+      h('div', { class: 'choice' }, [consent, h('label', { for: 'logo-ok', text: 'I own this logo and I allow LEGIT-TT to show it on the home page for as long as my badge is active.' })]),
+      status
+    ]);
+    if (d && d.thumb) box.appendChild(h('img', { class: 'doc__thumb doc__thumb--logo', src: d.thumb, alt: 'Preview of your logo' }));
+    input.addEventListener('change', function () {
+      var f = input.files && input.files[0]; if (!f) return;
+      if (!consent.checked) { delete st.docs.logo; errors.doc_logo = 'Please tick the box first, then choose your logo.'; draw(); return; }
+      status.textContent = 'Preparing…';
+      shrinkLogo(f, cfg.logoMaxBytes || 60000).then(function (u) {
+        st.docs.logo = { name: f.name.slice(0, 60), data: u.replace(/^data:[^,]*,/, ''), thumb: u, uploaded: false };
+        delete errors.doc_logo; draw();
+      }).catch(function () { delete st.docs.logo; errors.doc_logo = 'We could not use that picture. Try a different file, or skip this for now.'; draw(); });
+    });
+    if (d) box.appendChild(h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Remove logo', 'on:click': function () { delete st.docs.logo; draw(); } }));
+    return box;
+  }
+
   function drawDocs() {
     var box = h('div', {}, [h('h2', { text: 'Your documents' }),
       h('p', { text: 'These are kept private and used only to check who you are. Buyers never see them.' })]);
     required().concat(['address']).forEach(function (k) { box.appendChild(docBlock(k)); });
+    if (tierInfo() && tierInfo().homeLogo) box.appendChild(logoBlock());
     if (topError) box.insertBefore(alertBox(), box.firstChild.nextSibling);
     box.appendChild(navRow(true, 'Continue', function () {
       var missing = required().filter(function (k) { return !st.docs[k]; });
@@ -299,9 +362,10 @@
     var box = h('div', {}, [h('h2', { text: 'Check and send' })]);
     if (topError) box.appendChild(alertBox());
     box.appendChild(h('dl', { class: 'review' }, [
-      row('Level', st.tier + ' (' + money(t.fee) + ' / year)'), row('Name', st.fullName), row('Selling as', st.businessName),
+      row('Plan', st.tier + ' (' + money(t.fee) + ' / year)'), row('Name', st.fullName), row('Selling as', st.businessName),
       row('E-mail', st.email), row('Phone', st.phone), row('Pages', st.links.length + (st.links.length === 1 ? ' link' : ' links')),
-      row('Directory', st.directoryOptIn ? 'Listed' : 'Not listed'), row('Documents', required().length + ' added')
+      row('Directory', st.directoryOptIn ? 'Listed' : 'Not listed'), row('Documents', required().length + ' added'),
+      tierInfo() && tierInfo().homeLogo ? row('Home-page logo', st.docs.logo && st.logoConsent ? 'Added, subject to our approval' : 'None') : null
     ]));
     var locked = !!st.appId;
     if (locked) box.appendChild(h('p', { class: 'note', text: 'Your details are saved. Only the last step is left: tap Send to finish.' }));
@@ -332,7 +396,7 @@
       tier: st.tier, type: st.type, fullName: st.fullName.trim(), businessName: st.businessName.trim(), category: st.category,
       email: st.email.trim(), phone: st.phone.trim(), whatsapp: st.whatsapp.trim(), staffCount: st.staffCount.trim(),
       links: st.links, fraudAnswer: st.fraudAnswer, fraudDetails: st.fraudAnswer === 'Yes' ? st.fraudDetails.trim() : '',
-      directoryOptIn: st.directoryOptIn, consent: st.consent, signatureName: st.signatureName.trim(), website: hp ? hp.value : ''
+      directoryOptIn: st.directoryOptIn, logoConsent: !!(st.logoConsent && st.docs.logo), consent: st.consent, signatureName: st.signatureName.trim(), website: hp ? hp.value : ''
     };
   }
 
@@ -359,7 +423,7 @@
     });
     begin.then(function (r) {
       if (!r.ok) { problem(r); return null; }
-      return required().concat(['address']).filter(function (k) { return st.docs[k] && !st.docs[k].uploaded; }).reduce(function (chain, k, i, all) {
+      return uploadKinds().filter(function (k) { return st.docs[k] && !st.docs[k].uploaded; }).reduce(function (chain, k, i, all) {
         return chain.then(function (okSoFar) {
           if (!okSoFar) return false;
           say('Sending ' + DOC_TEXT[k].title.toLowerCase().replace(' (optional)', '') + ' (' + (i + 1) + ' of ' + all.length + ')…');
