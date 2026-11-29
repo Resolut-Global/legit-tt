@@ -312,3 +312,9 @@ table.log th { background: var(--bg-soft); color: var(--navy); }
   body.print-cert .certificate, body.print-cert .certificate * { visibility: visible; }
   body.print-cert .certificate { position: absolute; left: 0; top: 0; width: 100%; margin: 0; page-break-inside: avoid; }
 }
+
+/* ---------- directory ---------- */
+.dir-card { display: grid; gap: 8px; justify-items: start; }
+.dir-card__name { font-size: 1.3rem; margin: 0; word-break: break-word; }
+.dir-card .chips { margin: 0; }
+.dir-card--featured { border: 2px solid var(--gold-soft); background: linear-gradient(180deg, #FFFBEB, #fff 60%); }
