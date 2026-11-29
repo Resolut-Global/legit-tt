@@ -1,12 +1,12 @@
 /* LEGIT-TT service worker. Caches the site's own files so it opens fast and installs on a phone.
    It never touches the verification service: those requests go straight to the network, so a
    result is always live. Change CACHE_NAME whenever you upload new site files. */
-var CACHE_NAME = 'legit-tt-site-v9';
+var CACHE_NAME = 'legit-tt-site-v10';
 var PRECACHE = [
-  'index.html', 'verify.html', 'apply.html', 'directory.html', 'report.html', 'terms.html', 'privacy.html',
+  'index.html', 'verify.html', 'apply.html', 'directory.html', 'report.html', 'rate.html', 'terms.html', 'privacy.html',
   'assets/css/style.css',
   'assets/js/config.js', 'assets/js/api.js', 'assets/js/layout.js', 'assets/js/home.js',
-  'assets/js/verify.js', 'assets/js/apply.js', 'assets/js/directory.js', 'assets/js/report.js', 'assets/js/badge.js', 'assets/js/qrcode.js',
+  'assets/js/verify.js', 'assets/js/apply.js', 'assets/js/directory.js', 'assets/js/report.js', 'assets/js/rate.js', 'assets/js/badge.js', 'assets/js/qrcode.js',
   'assets/img/shield.png', 'assets/img/resolut-white.png', 'assets/img/favicon.png',
   'assets/fonts/inter-latin-400-normal.woff2', 'assets/fonts/inter-latin-600-normal.woff2',
   'assets/fonts/inter-latin-700-normal.woff2', 'assets/fonts/inter-latin-800-normal.woff2'
