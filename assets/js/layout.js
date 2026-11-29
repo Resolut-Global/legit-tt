@@ -110,6 +110,7 @@
     if (!host) return;
     host.className = 'site-footer';
     var links = h('ul', {}, [
+      C.FEATURES && C.FEATURES.apply ? h('li', {}, [h('a', { href: 'my-badge.html', text: 'Certified seller? My badge' })]) : null,
       h('li', {}, [h('a', { href: 'terms.html', text: 'Terms and Conditions' })]),
       h('li', {}, [h('a', { href: 'privacy.html', text: 'Privacy Policy' })]),
       h('li', {}, [h('a', { href: 'mailto:' + C.CONTACT_EMAIL, text: C.CONTACT_EMAIL })])

@@ -1,0 +1,346 @@
+/* LEGIT-TT  |  admin.js
+   The admin console: sign in, review applications, confirm payment, approve or decline, manage vendors, read the log.
+   The server re-checks who you are on every request; hiding a button here is only for tidiness.
+   Everything from the server is placed with textContent. The session token lives in this tab only (sessionStorage). */
+(function () {
+  var h = LT.h, root = document.getElementById('admin');
+  var st = { token: '', user: null, tab: 'overview', appFilter: 'open', appQ: '', vendorFilter: 'all', vendorQ: '', openApp: null, flash: '', flashBad: false };
+
+  try { st.token = sessionStorage.getItem('ltt_admin') || ''; } catch (e) { /* storage blocked: sign in each time */ }
+  function saveToken(t) { st.token = t || ''; try { if (t) sessionStorage.setItem('ltt_admin', t); else sessionStorage.removeItem('ltt_admin'); } catch (e) { /* ignore */ } }
+
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function isOwner() { return st.user && st.user.role === 'SUPER_ADMIN'; }
+
+  /** Signed-in call. A rejected session sends you back to the sign-in screen. */
+  function call(action, params) {
+    return LT_API.post(action, params || {}, st.token).then(function (r) {
+      if (!r.ok && r.error && r.error.code === 'auth') { saveToken(''); st.user = null; st.flash = 'Your session ended. Please sign in again.'; st.flashBad = true; drawLogin(); }
+      return r;
+    });
+  }
+
+  function flash() {
+    if (!st.flash) return null;
+    var el = h('p', { class: st.flashBad ? 'alert' : 'note admin__ok', role: st.flashBad ? 'alert' : 'status', text: st.flash });
+    st.flash = ''; st.flashBad = false; return el;
+  }
+  function say(msg, bad) { st.flash = msg; st.flashBad = !!bad; }
+
+  function labelled(id, label, control) { return h('div', { class: 'field' }, [h('label', { for: id, text: label }), control]); }
+
+  /* ---------- sign in ---------- */
+  function drawLogin() {
+    clear(root);
+    var email = h('input', { class: 'input', id: 'em', type: 'email', autocomplete: 'username', maxlength: 254 });
+    var pw = h('input', { class: 'input', id: 'pw', type: 'password', autocomplete: 'current-password', maxlength: 100 });
+    var msg = h('p', { class: 'field-error', role: 'alert' });
+    var btn = h('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Sign in' });
+    var form = h('form', { class: 'card admin__login', novalidate: true }, [h('h1', { text: 'Admin sign in' }), flash(), labelled('em', 'E-mail', email), labelled('pw', 'Password', pw), msg, btn]);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); msg.textContent = ''; btn.disabled = true; btn.textContent = 'Signing in…';
+      LT_API.post('login', { email: email.value.trim(), password: pw.value }).then(function (r) {
+        btn.disabled = false; btn.textContent = 'Sign in';
+        if (!r.ok) { msg.textContent = r.error.message; return; }
+        saveToken(r.data.token); st.user = r.data.user; pw.value = '';
+        if (r.data.mustChange) drawChange(true); else drawApp();
+      });
+    });
+    root.appendChild(form);
+    email.focus();
+  }
+
+  function drawChange(forced) {
+    clear(root);
+    var cur = h('input', { class: 'input', id: 'cur', type: 'password', autocomplete: 'current-password', maxlength: 100 });
+    var nw = h('input', { class: 'input', id: 'nw', type: 'password', autocomplete: 'new-password', maxlength: 100 });
+    var nw2 = h('input', { class: 'input', id: 'nw2', type: 'password', autocomplete: 'new-password', maxlength: 100 });
+    var msg = h('p', { class: 'field-error', role: 'alert' });
+    var form = h('form', { class: 'card admin__login', novalidate: true }, [
+      h('h1', { text: forced ? 'Choose a new password' : 'Change password' }),
+      forced ? h('p', { text: 'Your temporary password must be replaced before you continue. Use at least 10 characters with a letter and a number.' }) : null,
+      labelled('cur', 'Current password', cur), labelled('nw', 'New password', nw), labelled('nw2', 'New password again', nw2), msg,
+      h('button', { type: 'submit', class: 'btn btn--gold btn--block', text: 'Save password' })
+    ]);
+    if (!forced) form.appendChild(h('button', { type: 'button', class: 'btn btn--ghost btn--block', text: 'Cancel', 'on:click': drawApp }));
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); msg.textContent = '';
+      if (nw.value !== nw2.value) { msg.textContent = 'The two new passwords do not match.'; return; }
+      call('changePassword', { currentPassword: cur.value, newPassword: nw.value }).then(function (r) {
+        if (!r.ok) { msg.textContent = r.error.message; return; }
+        saveToken(r.data.token); say('Password changed.'); drawApp();
+      });
+    });
+    root.appendChild(form);
+    cur.focus();
+  }
+
+  function signOut() { saveToken(''); st.user = null; st.openApp = null; drawLogin(); }
+
+  /* ---------- shell ---------- */
+  var TABS = [['overview', 'Overview'], ['applications', 'Applications'], ['vendors', 'Vendors'], ['log', 'Log']];
+
+  function drawApp() {
+    clear(root);
+    if (!st.token) { drawLogin(); return; }
+    var tabs = h('div', { class: 'tabs', role: 'tablist' });
+    TABS.forEach(function (t) {
+      if (t[0] === 'log' && !isOwner()) return;
+      var b = h('button', { type: 'button', class: 'tab' + (st.tab === t[0] ? ' is-on' : ''), role: 'tab', 'aria-selected': st.tab === t[0] ? 'true' : 'false', text: t[1],
+        'on:click': function () { st.tab = t[0]; st.openApp = null; drawApp(); } });
+      tabs.appendChild(b);
+    });
+    var who = h('div', { class: 'admin__who' }, [
+      h('span', { text: st.user ? st.user.name + ' (' + (isOwner() ? 'Super Admin' : 'Reviewer') + ')' : '' }),
+      h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Password', 'on:click': function () { drawChange(false); } }),
+      h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Sign out', 'on:click': signOut })
+    ]);
+    var body = h('div', { id: 'tab-body', role: 'tabpanel' });
+    root.appendChild(h('div', { class: 'admin__bar' }, [h('h1', { text: 'Admin' }), who]));
+    root.appendChild(tabs);
+    var f = flash(); if (f) root.appendChild(f);
+    root.appendChild(body);
+    if (!st.user) {
+      call('me').then(function (r) { if (r.ok) { st.user = r.data; if (r.data.mustChange) drawChange(true); else drawApp(); } });
+      return;
+    }
+    ({ overview: drawOverview, applications: drawApplications, vendors: drawVendors, log: drawLog })[st.tab](body);
+  }
+
+  function loading(body) { clear(body); body.appendChild(h('div', { class: 'skeleton', role: 'presentation' })); }
+  function failed(body, r) { clear(body); body.appendChild(h('p', { class: 'alert', role: 'alert', text: (r.error && r.error.message) || 'Something went wrong.' })); }
+
+  /* ---------- overview ---------- */
+  function stat(label, n, tab, filter) {
+    var el = h('button', { type: 'button', class: 'stat', 'on:click': function () { st.tab = tab; if (tab === 'applications') st.appFilter = filter; if (tab === 'vendors') st.vendorFilter = filter; drawApp(); } },
+      [h('span', { class: 'stat__n', text: String(n) }), h('span', { class: 'stat__l', text: label })]);
+    return el;
+  }
+  function drawOverview(body) {
+    loading(body);
+    call('adminDashboard').then(function (r) {
+      if (!r.ok) { failed(body, r); return; }
+      var c = r.data.counts; clear(body);
+      if (!r.data.baseUrlReady) body.appendChild(h('p', { class: 'alert', role: 'alert', text: 'BaseURL in the Settings tab is not set to your real website address. Badges cannot be issued until it is.' }));
+      body.appendChild(h('div', { class: 'stats' }, [
+        stat('New applications', c.newApps, 'applications', 'New'), stat('In review', c.inReview, 'applications', 'In review'),
+        stat('Awaiting payment', c.awaitingPayment, 'applications', 'open'), stat('Past review date', c.overdue, 'applications', 'open'),
+        stat('Active vendors', c.activeVendors, 'vendors', 'active'), stat('Expiring in 30 days', c.expiringSoon, 'vendors', 'expiring'), stat('Expired', c.expired, 'vendors', 'expired')
+      ]));
+      body.appendChild(h('p', { class: 'hint', text: 'E-mails sent today: ' + r.data.mailToday + ' of ' + r.data.mailLimit + ' (free Gmail allows about 100 a day). Today is ' + LT.fmtDate(r.data.today) + '.' }));
+    });
+  }
+
+  /* ---------- applications ---------- */
+  function chip(text, kind) { return h('span', { class: 'chip' + (kind ? ' chip--' + kind : ''), text: text }); }
+
+  function drawApplications(body) {
+    if (st.openApp) { drawApplicationDetail(body, st.openApp); return; }
+    var sel = h('select', { class: 'input', 'aria-label': 'Show' });
+    [['open', 'Needs action'], ['New', 'New'], ['In review', 'In review'], ['Approved', 'Approved'], ['Declined', 'Declined'], ['Incomplete', 'Unfinished'], ['all', 'All finished']].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: o[1] })); });
+    sel.value = st.appFilter;
+    var q = h('input', { class: 'input', type: 'search', placeholder: 'Search name, number or e-mail', 'aria-label': 'Search', maxlength: 60 }); q.value = st.appQ;
+    var list = h('div', { class: 'list' });
+    function load() {
+      loading(list);
+      call('adminApplications', { filter: st.appFilter, q: st.appQ }).then(function (r) {
+        if (!r.ok) { failed(list, r); return; }
+        clear(list);
+        if (!r.data.applications.length) list.appendChild(h('p', { class: 'note', text: 'Nothing here.' }));
+        r.data.applications.forEach(function (a) {
+          var chips = h('div', { class: 'chips' }, [chip(a.tier), chip(a.status, a.status === 'Approved' ? 'green' : (a.status === 'Declined' ? 'amber' : 'gold')),
+            chip('Payment: ' + a.paymentStatus, a.paymentStatus === 'Confirmed' ? 'green' : ''), a.reviewDue ? chip('Due ' + LT.fmtDate(a.reviewDue)) : null]);
+          var card = h('button', { type: 'button', class: 'list-card', 'on:click': function () { st.openApp = a.appId; drawApp(); } }, [
+            h('strong', { text: a.businessName }), h('span', { text: a.fullName + ' · ' + a.appId }), chips]);
+          list.appendChild(card);
+        });
+      });
+    }
+    sel.addEventListener('change', function () { st.appFilter = sel.value; load(); });
+    var t; q.addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { st.appQ = q.value.trim(); load(); }, 350); });
+    clear(body);
+    body.appendChild(h('div', { class: 'filters' }, [sel, q]));
+    body.appendChild(list);
+    load();
+  }
+
+  function kv(k, v) { return h('div', {}, [h('dt', { text: k }), h('dd', { text: v === '' || v === undefined || v === null ? '-' : String(v) })]); }
+
+  function drawApplicationDetail(body, appId) {
+    loading(body);
+    call('adminApplication', { appId: appId }).then(function (r) {
+      if (!r.ok) { failed(body, r); body.appendChild(h('button', { type: 'button', class: 'btn btn--ghost', text: 'Back', 'on:click': function () { st.openApp = null; drawApp(); } })); return; }
+      renderDetail(body, r.data);
+    });
+  }
+
+  function renderDetail(body, d) {
+    clear(body);
+    var closed = d.status === 'Approved' || d.status === 'Declined' || d.status === 'Incomplete';
+    function refresh(r, okMsg) {
+      if (!r.ok) { say(r.error.message, true); drawApp(); return; }
+      if (okMsg) say(okMsg);
+      drawApp();
+    }
+    body.appendChild(h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: '‹ All applications', 'on:click': function () { st.openApp = null; drawApp(); } }));
+    body.appendChild(h('h2', { class: 'admin__name', text: d.businessName }));
+    body.appendChild(h('div', { class: 'chips' }, [chip(d.tier), chip(d.status, d.status === 'Approved' ? 'green' : 'gold'), chip(d.appId)]));
+    body.appendChild(h('dl', { class: 'facts facts--wide' }, [
+      kv('Applicant', d.fullName + ' (' + d.type + ')'), kv('E-mail', d.email), kv('Phone', d.phone), kv('WhatsApp', d.whatsapp), kv('Sells', d.category),
+      kv('Staff', d.staffCount), kv('Fee', 'TTD ' + d.fee + ' · ref ' + d.paymentRef), kv('Directory', d.directoryOptIn ? 'Wants a listing' : 'No listing'),
+      kv('Ever accused of cheating?', d.fraudHistory), kv('Review due', d.reviewDue ? LT.fmtDate(d.reviewDue) : ''), kv('Signed', d.signatureName + ' · terms ' + d.termsVersion)
+    ]));
+
+    body.appendChild(h('h3', { text: 'Pages to certify' }));
+    var ul = h('ul', { class: 'plain' });
+    d.links.forEach(function (l) { ul.appendChild(h('li', {}, [h('a', { href: /^https?:\/\//i.test(l) ? l : '#', target: '_blank', rel: 'noopener noreferrer', text: l })])); });
+    body.appendChild(ul);
+
+    body.appendChild(h('h3', { text: 'Documents (private)' }));
+    var docs = h('ul', { class: 'plain' });
+    d.docs.forEach(function (x) {
+      if (x.kind === 'reg' && !d.needsRegDoc && !x.url) return;
+      docs.appendChild(h('li', {}, [x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.label + ' (opens in Drive)' }) : h('span', { text: x.label + ': not provided' })]));
+    });
+    body.appendChild(docs);
+
+    body.appendChild(h('h3', { text: 'Checks' }));
+    body.appendChild(h('div', { class: 'note' }, [h('p', {}, [h('strong', { text: 'Ownership code: ' + d.ownershipCode }), ' Find this code on each page listed above (in the bio, a post, or a message sent from that account).'])]));
+    var boxes = {};
+    function box(key, label, checked) {
+      var cb = h('input', { type: 'checkbox', id: 'ck-' + key }); cb.checked = !!checked; cb.disabled = closed; boxes[key] = cb;
+      return h('div', { class: 'choice' }, [cb, h('label', { for: 'ck-' + key, text: label })]);
+    }
+    body.appendChild(box('ownershipVerified', 'Account ownership verified: the code is on every listed page', d.ownershipVerified));
+    body.appendChild(box('idVerified', 'ID checked and the selfie matches the ID', d.idVerified));
+    if (d.needsRegDoc) body.appendChild(box('regVerified', 'Business registration checked and matches the business', d.regVerified));
+    var notes = h('textarea', { class: 'input', id: 'notes', maxlength: 1000, 'aria-label': 'Reviewer notes' }); notes.value = d.notes; notes.disabled = closed;
+    body.appendChild(labelled('notes', 'Reviewer notes (private)', notes));
+    if (!closed) body.appendChild(h('button', { type: 'button', class: 'btn btn--navy', text: 'Save checks and notes', 'on:click': function () {
+      var p = { appId: d.appId, notes: notes.value }; Object.keys(boxes).forEach(function (k) { p[k] = boxes[k].checked; });
+      call('adminReview', p).then(function (r) { refresh(r, 'Saved.'); });
+    } }));
+
+    if (isOwner()) {
+      body.appendChild(h('h3', { text: 'Payment' }));
+      var pay = h('div', { class: 'nav-row' });
+      ['Pending', 'Confirmed', 'Rejected'].forEach(function (s) {
+        var b = h('button', { type: 'button', class: 'btn ' + (d.paymentStatus === s ? 'btn--navy' : 'btn--ghost'), text: s, 'aria-pressed': d.paymentStatus === s ? 'true' : 'false', 'on:click': function () {
+          call('adminPayment', { appId: d.appId, status: s }).then(function (r) { refresh(r, 'Payment marked ' + s + '.'); });
+        } });
+        b.disabled = closed; pay.appendChild(b);
+      });
+      body.appendChild(pay);
+      body.appendChild(h('p', { class: 'hint', text: 'Confirm only after the money is in your account with reference ' + d.paymentRef + '.' }));
+    }
+
+    if (d.status === 'Approved') body.appendChild(h('p', { class: 'note', text: 'Approved' + (d.decidedAt ? ' on ' + d.decidedAt : '') + (d.decidedBy ? ' by ' + d.decidedBy : '') + '. Manage the vendor in the Vendors tab.' }));
+    if (d.status === 'Declined') body.appendChild(h('p', { class: 'note', text: 'Declined: ' + d.decisionReason }));
+
+    if (isOwner() && !closed) {
+      body.appendChild(h('h3', { text: 'Decision' }));
+      if (d.blockers.length) {
+        body.appendChild(h('p', { class: 'hint', text: 'Before you can approve:' }));
+        body.appendChild(h('ul', { class: 'plain' }, d.blockers.map(function (b) { return h('li', { text: b }); })));
+      }
+      var approve = h('button', { type: 'button', class: 'btn btn--gold', text: 'Approve and issue badge', 'on:click': function () {
+        approve.disabled = true; approve.textContent = 'Issuing…';
+        call('adminApprove', { appId: d.appId }).then(function (r) {
+          if (!r.ok) { say(r.error.message, true); drawApp(); return; }
+          say('Approved. Certificate ' + r.data.certNo + (r.data.emailSent ? ' issued and the vendor has been e-mailed.' : ' issued, but the e-mail could not be sent. Open Vendors and use Resend link.')); st.openApp = null; st.tab = 'vendors'; st.vendorQ = r.data.certNo; drawApp();
+        });
+      } });
+      approve.disabled = d.blockers.length > 0;
+      var reason = h('textarea', { class: 'input', id: 'decline-reason', maxlength: 600, 'aria-label': 'Reason for declining (sent to the applicant)' });
+      var decline = h('button', { type: 'button', class: 'btn btn--ghost', text: 'Decline and e-mail reason', 'on:click': function () {
+        if (reason.value.trim().length < 5) { reason.setAttribute('aria-invalid', 'true'); reason.focus(); return; }
+        decline.disabled = true;
+        call('adminDecline', { appId: d.appId, reason: reason.value }).then(function (r) { st.openApp = null; refresh(r, 'Declined.' + (r.ok && !r.data.emailSent ? ' The e-mail could not be sent.' : '')); });
+      } });
+      body.appendChild(approve);
+      body.appendChild(labelled('decline-reason', 'Reason for declining (the applicant will read this)', reason));
+      body.appendChild(decline);
+    }
+  }
+
+  /* ---------- vendors ---------- */
+  var STATE_KIND = { ACTIVE: 'green', EXPIRED: 'amber', SUSPENDED: 'amber', REVOKED: '', INVALID: '' };
+
+  function drawVendors(body) {
+    var sel = h('select', { class: 'input', 'aria-label': 'Show' });
+    [['all', 'All'], ['active', 'Active'], ['expiring', 'Expiring in 30 days'], ['expired', 'Expired'], ['stopped', 'Suspended or revoked']].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: o[1] })); });
+    sel.value = st.vendorFilter;
+    var q = h('input', { class: 'input', type: 'search', placeholder: 'Search name, number or e-mail', 'aria-label': 'Search', maxlength: 60 }); q.value = st.vendorQ;
+    var list = h('div', { class: 'list' });
+    function load() {
+      loading(list);
+      call('adminVendors', { filter: st.vendorFilter, q: st.vendorQ }).then(function (r) {
+        if (!r.ok) { failed(list, r); return; }
+        clear(list);
+        if (!r.data.vendors.length) list.appendChild(h('p', { class: 'note', text: 'No vendors found.' }));
+        r.data.vendors.forEach(function (v) { list.appendChild(vendorCard(v, load)); });
+      });
+    }
+    sel.addEventListener('change', function () { st.vendorFilter = sel.value; load(); });
+    var t; q.addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { st.vendorQ = q.value.trim(); load(); }, 350); });
+    clear(body);
+    body.appendChild(h('div', { class: 'filters' }, [sel, q]));
+    body.appendChild(list);
+    load();
+  }
+
+  function vendorCard(v, reload) {
+    var status = h('p', { class: 'field-error', role: 'status' });
+    var card = h('article', { class: 'card vendor-card' }, [
+      h('strong', { text: v.businessName }),
+      h('p', { class: 'vendor-card__sub', text: v.certNo + ' · ' + v.email }),
+      h('div', { class: 'chips' }, [chip(v.tier), chip(v.state, STATE_KIND[v.state]), chip('Expires ' + LT.fmtDate(v.expires)), chip(v.scans + ' scans'), v.renewals ? chip(v.renewals + ' renewals') : null]),
+      v.notes ? h('p', { class: 'hint', text: 'Note: ' + v.notes }) : null
+    ]);
+    if (isOwner()) {
+      var reasonBox = h('textarea', { class: 'input', maxlength: 300, 'aria-label': 'Reason or note for ' + v.certNo }); reasonBox.hidden = true;
+      var pending = '';
+      var go = h('button', { type: 'button', class: 'btn btn--navy btn--sm', text: 'Confirm' }); go.hidden = true;
+      function run(action, reason) {
+        status.textContent = 'Working…';
+        call('adminVendorAction', { cert: v.certNo, vendorAction: action, reason: reason || '' }).then(function (r) {
+          if (!r.ok) { status.textContent = r.error.message; return; }
+          say(action + ' done for ' + v.certNo + (r.data.emailSent === false ? ' (the e-mail could not be sent)' : '') + '.'); drawApp();
+        });
+      }
+      function ask(action, label) { pending = action; reasonBox.hidden = false; go.hidden = false; reasonBox.setAttribute('aria-label', label); reasonBox.placeholder = label; reasonBox.focus(); }
+      go.addEventListener('click', function () { if (pending) run(pending, reasonBox.value); });
+      function act(label, action, needsText) {
+        return h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: label, 'on:click': function () { if (needsText) ask(action, needsText); else run(action); } });
+      }
+      var row = h('div', { class: 'nav-row nav-row--tight' }, [
+        h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Copy badge link', 'on:click': function () {
+          if (navigator.clipboard && navigator.clipboard.writeText && v.manageUrl) navigator.clipboard.writeText(v.manageUrl).then(function () { status.textContent = 'Link copied. It belongs to this vendor only.'; });
+        } }),
+        act('Resend link', 'resendLink'), act('Renew a year', 'renew'),
+        v.storedStatus === 'Suspended' ? act('Reinstate', 'reinstate') : (v.storedStatus === 'Revoked' ? null : act('Suspend', 'suspend', 'Reason for suspending (sent to the vendor)')),
+        v.storedStatus === 'Revoked' ? null : act('Revoke', 'revoke', 'Reason for revoking (sent to the vendor)'),
+        act('Note', 'note', 'Private note')
+      ]);
+      card.appendChild(row); card.appendChild(reasonBox); card.appendChild(go);
+    }
+    card.appendChild(status);
+    return card;
+  }
+
+  /* ---------- log ---------- */
+  function drawLog(body) {
+    loading(body);
+    call('adminLog').then(function (r) {
+      if (!r.ok) { failed(body, r); return; }
+      clear(body);
+      var rows = r.data.entries.map(function (e) {
+        return h('tr', {}, [h('td', { text: e.at }), h('td', { text: e.actor }), h('td', { text: e.action }), h('td', { text: e.target }), h('td', { text: e.note })]);
+      });
+      body.appendChild(h('div', { class: 'table-wrap' }, [h('table', { class: 'log' }, [
+        h('thead', {}, [h('tr', {}, ['When', 'Who', 'What', 'About', 'Note'].map(function (x) { return h('th', { scope: 'col', text: x }); }))]), h('tbody', {}, rows)])]));
+    });
+  }
+
+  if (st.token) drawApp(); else drawLogin();
+})();
