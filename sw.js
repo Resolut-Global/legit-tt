@@ -1,7 +1,7 @@
 /* LEGIT-TT service worker. Caches the site's own files so it opens fast and installs on a phone.
    It never touches the verification service: those requests go straight to the network, so a
    result is always live. Change CACHE_NAME whenever you upload new site files. */
-var CACHE_NAME = 'legit-tt-site-v8';
+var CACHE_NAME = 'legit-tt-site-v9';
 var PRECACHE = [
   'index.html', 'verify.html', 'apply.html', 'directory.html', 'report.html', 'terms.html', 'privacy.html',
   'assets/css/style.css',
