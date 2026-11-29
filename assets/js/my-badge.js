@@ -97,6 +97,64 @@
     return h('div', {}, [h('h2', { class: 'no-print', text: 'Your certificate' }), h('p', { class: 'hint no-print', text: 'Choose "Save as PDF" in the print window to keep a PDF copy.' }), sheet, btn]);
   }
 
+  /* ---------- feedback panel ---------- */
+  function feedbackPanel() {
+    var box = h('section', { class: 'card feedback', 'aria-labelledby': 'fb-h' }, [h('h2', { id: 'fb-h', text: 'Customer feedback' }), h('div', { class: 'skeleton', role: 'presentation' })]);
+    function clearBox() { while (box.children.length > 1) box.removeChild(box.lastChild); }
+    function load() {
+      LT_API.post('vendorFeedback', { cert: cert, key: key }).then(function (r) {
+        clearBox();
+        if (!r.ok) { box.appendChild(h('p', { class: 'note', text: 'Your feedback could not be loaded right now.' })); return; }
+        var d = r.data;
+        box.appendChild(h('p', { text: d.count ? (d.count + (d.count === 1 ? ' rating' : ' ratings') + (d.average !== null ? ' · average ' + d.average.toFixed(1) + ' out of 5' : '')) : 'No ratings yet.' }));
+        box.appendChild(h('p', { class: 'hint', text: d.premium
+          ? 'You can reply to any review in public. If a review is fake or abusive, send it to us and we will decide. Reviews stay visible while we look, and every star counts toward your average unless we hide the review.'
+          : 'Replying to and disputing reviews is part of the Premium plan. E-mail ' + LT.cfg.CONTACT_EMAIL + ' to ask about upgrading.' }));
+        d.reviews.forEach(function (x) { box.appendChild(reviewCard(x, d)); });
+      });
+    }
+    function reviewCard(x, d) {
+      var msg = h('p', { class: 'field-error', role: 'status' });
+      var statusText = { Published: 'Showing', Held: 'Waiting for our check', Hidden: 'Hidden by LEGIT-TT' }[x.status] || x.status;
+      var c = h('article', { class: 'review review--mine' }, [
+        h('div', { class: 'review__head' }, [LT.stars(x.stars), h('strong', { text: x.name }), h('span', { class: 'chip' + (x.status === 'Published' ? ' chip--green' : ' chip--amber'), text: statusText })]),
+        h('p', { class: 'review__text', text: x.comment }),
+        h('p', { class: 'hint', text: 'Bought: ' + x.item + ' · ' + LT.fmtDate(x.purchaseDate) + ' · ' + x.platform })
+      ]);
+      if (x.dispute === 'Open') c.appendChild(h('p', { class: 'note', text: 'You sent this review to LEGIT-TT (' + x.disputeReason + '). We will tell you what we decide.' }));
+      if (x.dispute === 'Upheld' || x.dispute === 'Dismissed') c.appendChild(h('p', { class: 'note', text: (x.dispute === 'Upheld' ? 'LEGIT-TT hid this review. ' : 'LEGIT-TT decided to keep this review. ') + (x.decisionNote || '') }));
+      if (d.premium && x.status === 'Published') {
+        if (x.replyHidden) {
+          c.appendChild(h('p', { class: 'note', text: 'LEGIT-TT removed your reply to this review.' }));
+        } else {
+          var reply = h('textarea', { class: 'input', maxlength: 400, rows: 3, 'aria-label': 'Your public reply', placeholder: 'Your public reply (shown under the review)' }); reply.value = x.reply;
+          var save = h('button', { type: 'button', class: 'btn btn--navy btn--sm', text: x.reply ? 'Update reply' : 'Post reply' });
+          save.addEventListener('click', function () {
+            msg.textContent = 'Saving…'; save.disabled = true;
+            LT_API.post('vendorReply', { cert: cert, key: key, id: x.id, reply: reply.value.trim() }).then(function (r) { save.disabled = false; if (r.ok) load(); else msg.textContent = r.error.message; });
+          });
+          c.appendChild(reply); c.appendChild(save);
+        }
+      }
+      if (d.premium && (x.status === 'Published' || x.status === 'Held') && !x.dispute) {
+        var why = h('select', { class: 'input', 'aria-label': 'Reason' });
+        why.appendChild(h('option', { value: '', text: 'Choose a reason' }));
+        d.reasons.forEach(function (o) { why.appendChild(h('option', { value: o, text: o })); });
+        var note = h('textarea', { class: 'input', maxlength: 400, rows: 3, 'aria-label': 'What is wrong with this review?', placeholder: 'What is wrong with this review?' });
+        var send = h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Send to LEGIT-TT' });
+        send.addEventListener('click', function () {
+          msg.textContent = 'Sending…'; send.disabled = true;
+          LT_API.post('vendorDispute', { cert: cert, key: key, id: x.id, reason: why.value, note: note.value.trim() }).then(function (r) { send.disabled = false; if (r.ok) load(); else msg.textContent = r.error.message; });
+        });
+        c.appendChild(h('details', {}, [h('summary', { text: 'This review is fake or abusive' }), why, note, send]));
+      }
+      c.appendChild(msg);
+      return c;
+    }
+    load();
+    return box;
+  }
+
   function showBadge(v) {
     document.title = v.businessName + ' | My badge | LEGIT-TT';
     var state = v.state, live = state === 'ACTIVE';
@@ -122,13 +180,14 @@
     Promise.all([loadShield(), loadFonts()]).then(function (r) {
       var shield = r[0];
       if (!shield || typeof LegitBadge === 'undefined' || typeof qrcode === 'undefined') {
-        show([banner, head, h('p', { class: 'alert', role: 'alert', text: 'We could not draw your badge on this device. Please try again, or use another browser.' })]);
+        show([banner, head, h('p', { class: 'alert', role: 'alert', text: 'We could not draw your badge on this device. Please try again, or use another browser.' }), LT.ratingsOn() ? feedbackPanel() : null]);
         return;
       }
       var picks = h('div', { class: 'badge-picks' }, VARIANTS.map(function (vr) { return badgeCard(v, vr, shield); }));
       show([banner, head, h('h2', { text: 'Download your badge' }),
         h('p', { text: 'Use it on your product photos and profile. Keep the QR code clear and unstretched.' }), picks,
         v.pdfCert ? certificate(v, shield) : null,
+        LT.ratingsOn() ? feedbackPanel() : null,
         h('p', { class: 'hint hint--spaced no-print', text: 'Questions? E-mail ' + LT.cfg.CONTACT_EMAIL + ' and quote ' + v.certNo + '.' })]);
     });
   }

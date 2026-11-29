@@ -93,7 +93,7 @@
   function signOut() { saveToken(''); st.user = null; st.openApp = null; drawLogin(); }
 
   /* ---------- shell ---------- */
-  var TABS = [['overview', 'Overview'], ['applications', 'Applications'], ['vendors', 'Vendors'], ['reports', 'Reports'], ['log', 'Log']];
+  var TABS = [['overview', 'Overview'], ['applications', 'Applications'], ['vendors', 'Vendors'], ['reports', 'Reports'], ['feedback', 'Feedback'], ['log', 'Log']];
 
   function drawApp() {
     clear(root);
@@ -119,7 +119,7 @@
       call('me').then(function (r) { if (r.ok) { st.user = r.data; if (r.data.mustChange) drawChange(true); else drawApp(); } });
       return;
     }
-    ({ overview: drawOverview, applications: drawApplications, vendors: drawVendors, reports: drawReports, log: drawLog })[st.tab](body);
+    ({ overview: drawOverview, applications: drawApplications, vendors: drawVendors, reports: drawReports, feedback: drawFeedback, log: drawLog })[st.tab](body);
   }
 
   function loading(body) { clear(body); body.appendChild(h('div', { class: 'skeleton', role: 'presentation' })); }
@@ -369,6 +369,62 @@
     }
     sel.addEventListener('change', function () { st.reportFilter = sel.value; load(); });
     clear(body); body.appendChild(h('div', { class: 'filters' }, [sel])); body.appendChild(list); load();
+  }
+
+  /* ---------- feedback (ratings) ---------- */
+  function drawFeedback(body) {
+    var sel = h('select', { class: 'input', 'aria-label': 'Show' });
+    [['attention', 'Needs a decision'], ['all', 'All ratings'], ['hidden', 'Hidden']].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: o[1] })); });
+    sel.value = st.fbFilter || 'attention';
+    var list = h('div', { class: 'list' });
+    function load() {
+      loading(list);
+      call('adminReviews', { filter: st.fbFilter || 'attention' }).then(function (r) {
+        if (!r.ok) { failed(list, r); return; }
+        clear(list);
+        list.appendChild(h('p', { class: 'hint', text: r.data.openDisputes + ' open dispute(s) · ' + r.data.held + ' waiting for a check' }));
+        if (!r.data.reviews.length) list.appendChild(h('p', { class: 'note', text: 'Nothing here.' }));
+        r.data.reviews.forEach(function (x) { list.appendChild(feedbackCard(x)); });
+      });
+    }
+    sel.addEventListener('change', function () { st.fbFilter = sel.value; load(); });
+    clear(body); body.appendChild(h('div', { class: 'filters' }, [sel])); body.appendChild(list); load();
+  }
+
+  function feedbackCard(x) {
+    var status = h('p', { class: 'field-error', role: 'status' });
+    var card = h('article', { class: 'card vendor-card' }, [
+      h('strong', { text: x.id + ' · ' + x.business + ' (' + x.cert + ')' }),
+      h('div', { class: 'chips' }, [chip(x.stars + ' stars'), chip(x.status, x.status === 'Published' ? 'green' : 'amber'),
+        x.dispute === 'Open' ? chip('Dispute open', 'amber') : (x.dispute ? chip('Dispute ' + x.dispute.toLowerCase()) : null),
+        x.replyHidden ? chip('Reply hidden') : null]),
+      h('p', { text: x.fullComment }),
+      h('p', { class: 'hint', text: 'By ' + x.fullName + ' · ' + x.email + ' · bought ' + x.item + (x.amount ? ' (TTD ' + x.amount + ')' : '') + ' on ' + LT.fmtDate(x.purchaseDate) + ' via ' + x.platform }),
+      x.heldReason ? h('p', { class: 'note', text: 'Waiting because: ' + x.heldReason }) : null,
+      x.reply ? h('p', { class: 'note', text: 'Seller reply: ' + x.reply }) : null,
+      x.dispute === 'Open' ? h('p', { class: 'note', text: 'Seller says (' + x.disputeReason + '): ' + x.disputeNote }) : null,
+      x.decisionNote ? h('p', { class: 'hint', text: 'Decision note: ' + x.decisionNote }) : null
+    ]);
+    if (isOwner()) {
+      var note = h('textarea', { class: 'input', maxlength: 300, rows: 2, 'aria-label': 'Note (required for hiding and for dispute decisions)', placeholder: 'Note (required for hiding and for dispute decisions; the seller is told)' });
+      function act(label, action, kind) {
+        return h('button', { type: 'button', class: 'btn btn--' + (kind || 'ghost') + ' btn--sm', text: label, 'on:click': function () {
+          status.textContent = 'Working…';
+          call('adminReviewAction', { id: x.id, reviewAction: action, note: note.value }).then(function (r) {
+            if (!r.ok) { status.textContent = r.error.message; return; }
+            say(x.id + ': done.'); drawApp();
+          });
+        } });
+      }
+      var btns = [];
+      if (x.status === 'Held') btns.push(act('Publish', 'publish', 'navy'));
+      if (x.dispute === 'Open') { btns.push(act('Uphold dispute (hide review)', 'upholdDispute', 'navy')); btns.push(act('Dismiss dispute (keep review)', 'dismissDispute')); }
+      if (x.status === 'Hidden') btns.push(act('Restore', 'restore')); else btns.push(act('Hide', 'hide'));
+      if (x.reply) btns.push(x.replyHidden ? act('Show reply', 'showReply') : act('Hide reply', 'hideReply'));
+      card.appendChild(note); card.appendChild(h('div', { class: 'nav-row nav-row--tight' }, btns));
+    }
+    card.appendChild(status);
+    return card;
   }
 
   function reportCard(c) {

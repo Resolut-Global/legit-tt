@@ -137,7 +137,14 @@
     });
   }
 
-  window.LT = { h: h, icon: icon, fmtDate: fmtDate, fmtDateTime: fmtDateTime, searchTarget: searchTarget, publicBase: publicBase, reportHref: reportHref, cfg: C };
+  /** Stars as text ("★★★★☆") with a spoken label, so it works without images and for screen readers. */
+  function stars(n) {
+    n = Math.max(0, Math.min(5, Math.round(n)));
+    return h('span', { class: 'stars', role: 'img', 'aria-label': n + ' out of 5 stars', text: '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n) });
+  }
+  function ratingsOn() { return !!(C.FEATURES && C.FEATURES.ratings); }
+
+  window.LT = { h: h, icon: icon, stars: stars, ratingsOn: ratingsOn, fmtDate: fmtDate, fmtDateTime: fmtDateTime, searchTarget: searchTarget, publicBase: publicBase, reportHref: reportHref, cfg: C };
   renderHeader();
   renderFooter();
   registerWorker();

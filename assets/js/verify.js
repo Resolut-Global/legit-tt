@@ -89,6 +89,43 @@
   }
 
   /* ---------- result views ---------- */
+  /* ---------- buyer ratings ---------- */
+  function ratingsBlock(certNo) {
+    var box = h('section', { class: 'card ratings', 'aria-labelledby': 'ratings-h' }, [h('h3', { id: 'ratings-h', text: 'Buyer ratings' })]);
+    LT_API.get('ratings', { cert: certNo }).then(function (r) {
+      if (!r.ok) { box.appendChild(h('p', { class: 'note', text: 'Ratings could not be loaded right now.' })); return; }
+      var d = r.data;
+      if (!d.count) {
+        box.appendChild(h('p', { text: 'No ratings yet.' }));
+      } else {
+        box.appendChild(h('div', { class: 'ratings__sum' }, [
+          d.average !== null ? h('span', { class: 'ratings__avg', text: d.average.toFixed(1) }) : null,
+          d.average !== null ? LT.stars(d.average) : null,
+          h('span', { class: 'ratings__n', text: d.count + (d.count === 1 ? ' rating' : ' ratings') })
+        ]));
+        if (d.average === null) box.appendChild(h('p', { class: 'hint', text: 'An average appears once a seller has 3 ratings.' }));
+        var shownCount = 5, list = h('ul', { class: 'reviews' });
+        var more = h('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'Show more ratings' });
+        function paint() {
+          while (list.firstChild) list.removeChild(list.firstChild);
+          d.reviews.slice(0, shownCount).forEach(function (x) {
+            list.appendChild(h('li', { class: 'review' }, [
+              h('div', { class: 'review__head' }, [LT.stars(x.stars), h('strong', { text: x.name }), h('span', { class: 'review__meta', text: LT.fmtDate(x.date) + ' · bought on ' + x.platform })]),
+              h('p', { class: 'review__text', text: x.comment }),
+              x.reply ? h('div', { class: 'review__reply' }, [h('strong', { text: 'Reply from the seller' }), h('p', { text: x.reply })]) : null
+            ]));
+          });
+          more.hidden = shownCount >= d.reviews.length;
+        }
+        more.addEventListener('click', function () { shownCount += 10; paint(); });
+        paint(); box.appendChild(list); box.appendChild(more);
+        box.appendChild(h('p', { class: 'hint', text: 'Ratings come from buyers who confirmed their e-mail and gave purchase details. LEGIT-TT hides a rating only if it is fake or abusive.' }));
+      }
+      if (LT.ratingsOn() && d.canRate) box.appendChild(h('a', { class: 'btn btn--navy btn--sm', href: 'rate.html?c=' + encodeURIComponent(certNo), text: 'Rate this seller' }));
+    });
+    return box;
+  }
+
   function viewActive(v) {
     document.title = v.businessName + ' — Certified seller | LEGIT-TT';
     var chips = [h('li', { class: 'chip', text: v.category })];
@@ -114,7 +151,7 @@
 
     var fig = h('figure', { class: 'badge-copy' });
     card.appendChild(fig);
-    show([banner('active', 'check', 'ACTIVE', 'This seller is currently certified'), card, checkedLine(v), reportBlock(v.certNo)]);
+    show([banner('active', 'check', 'ACTIVE', 'This seller is currently certified'), card, LT.ratingsOn() ? ratingsBlock(v.certNo) : null, checkedLine(v), reportBlock(v.certNo)]);
     drawBadgeCopy(fig, v);
   }
 
