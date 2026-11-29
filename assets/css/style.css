@@ -334,3 +334,31 @@ table.log th { background: var(--bg-soft); color: var(--navy); }
 .logo-strip a:hover, .logo-strip a:focus-visible { border-color: #004AAD; }
 .logo-strip img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .doc__thumb--logo { max-width: 160px; max-height: 100px; object-fit: contain; background: #fff; border: 1px solid #dfe5ee; }
+
+/* Ratings */
+.stars { color: #C98F00; letter-spacing: 2px; font-size: 1.05rem; white-space: nowrap; }
+.ratings__sum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.ratings__avg { font-size: 2rem; font-weight: 800; color: #0A2650; line-height: 1; }
+.ratings__n { color: #4a5a73; }
+.reviews { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 12px; }
+.review { padding: 12px 0; border-top: 1px solid #dfe5ee; }
+.review__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.review__meta { color: #4a5a73; font-size: .9rem; }
+.review__text { margin: 6px 0; overflow-wrap: anywhere; }
+.review__reply { margin: 8px 0 0 12px; padding: 8px 12px; border-left: 3px solid #004AAD; background: #F3F7FD; border-radius: 0 8px 8px 0; }
+.review__reply p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.review--mine { display: grid; gap: 8px; }
+.review--mine details { margin-top: 4px; }
+.review--mine summary { cursor: pointer; color: #A32B31; font-weight: 600; }
+.review--mine details > * { margin-top: 8px; display: block; }
+.starpick { border: 0; padding: 0; margin: 0 0 6px; }
+.starpick legend { font-weight: 600; margin-bottom: 4px; }
+.starpick__wrap { display: flex; align-items: center; gap: 12px; }
+.starpick__row { display: inline-flex; flex-direction: row-reverse; justify-content: flex-end; }
+.starpick__opt { position: relative; }
+.starpick__opt input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.starpick__opt label { font-size: 2.2rem; line-height: 1; padding: 0 3px; color: #C3CCDA; cursor: pointer; display: block; }
+.starpick__opt input:checked ~ label, .starpick__opt:hover label, .starpick__opt:hover ~ .starpick__opt label { color: #C98F00; }
+.starpick__opt input:focus-visible + label { outline: 3px solid #004AAD; outline-offset: 2px; border-radius: 6px; }
+.starpick__word { font-weight: 600; color: #0A2650; }
+.done-card--bad { border-color: #A32B31; }
