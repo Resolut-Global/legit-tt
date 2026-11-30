@@ -8,7 +8,7 @@ window.LT_CONFIG = {
   CONTACT_EMAIL: 'Resolutglobal.co@gmail.com',
   // Leave empty to use the address the site is served from. Set to the final domain once you have one.
   PUBLIC_BASE_URL: '',
-  FEATURES: { apply: true, directory: true, report: true },
+  FEATURES: { apply: true, directory: true, report: true, ratings: true },
   FIREBASE: {
     apiKey: 'AIzaSyB-kBKnyuTSJDQv2CI3oRKcJoCTlKwQG-g',
     authDomain: 'legit-tt.firebaseapp.com',
